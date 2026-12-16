@@ -1,0 +1,187 @@
+{
+  "name": "Turnos 2 - Recordatorios diarios",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "RECORDATORIOS DIARIOS\n\nTodos los días a las 9:00 lee la hoja Turnos, se queda con los turnos de mañana que siguen confirmados y no tienen recordatorio, les manda un mail y marca la fila con recordatorio_enviado = si para no repetir.\n\nAntes de usar: pegá el ID de tu Google Sheet y conectá credenciales.",
+        "height": 260,
+        "width": 440
+      },
+      "id": "w2-nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "w2-cron",
+      "name": "Cada día 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "getAll",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_POR_EL_ID_DE_TU_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Turnos"
+        },
+        "options": {}
+      },
+      "id": "w2-leer",
+      "name": "Leer turnos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        640,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Recibe todas las filas de la hoja \"Turnos\" y deja solo los de mañana\n// que estén confirmados y todavía no tengan recordatorio.\n\nconst TZ = 'America/Argentina/Buenos_Aires';\nconst manana = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: TZ }); // AAAA-MM-DD\n\nconst pendientes = $input.all()\n  .map((i) => i.json)\n  .filter((fila) => String(fila.fecha).trim() === manana\n    && String(fila.estado).trim() === 'confirmado'\n    && String(fila.recordatorio_enviado).trim() !== 'si'\n    && String(fila.email || '').includes('@'));\n\n// Si no hay turnos para recordar, el workflow termina acá\nreturn pendientes.map((fila) => ({\n  json: { id: fila.id, nombre: fila.nombre, email: fila.email, servicio: fila.servicio, fecha: fila.fecha, hora: fila.hora },\n}));\n"
+      },
+      "id": "w2-code",
+      "name": "Turnos de mañana",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ 'Recordatorio: mañana tenés turno a las ' + $json.hora }}",
+        "emailType": "text",
+        "message": "={{ 'Hola ' + $json.nombre + ',\\n\\nTe recordamos tu turno de mañana.\\nServicio: ' + $json.servicio + '\\nFecha: ' + $json.fecha + '\\nHora: ' + $json.hora + '\\n\\nTe esperamos.' }}",
+        "options": {}
+      },
+      "id": "w2-mail",
+      "name": "Enviar recordatorio",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_POR_EL_ID_DE_TU_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Turnos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Turnos de mañana').item.json.id }}",
+            "recordatorio_enviado": "si"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "w2-marcar",
+      "name": "Marcar recordatorio enviado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Cada día 9:00": {
+      "main": [
+        [
+          {
+            "node": "Leer turnos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer turnos": {
+      "main": [
+        [
+          {
+            "node": "Turnos de mañana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Turnos de mañana": {
+      "main": [
+        [
+          {
+            "node": "Enviar recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Marcar recordatorio enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Buenos_Aires"
+  },
+  "pinData": {}
+}
