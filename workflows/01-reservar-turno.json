@@ -1,0 +1,393 @@
+{
+  "name": "Turnos 1 - Reservar turno",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "RESERVA DE TURNOS (webhook)\n\nPOST /webhook/turnos con JSON: nombre, email, servicio, fecha (AAAA-MM-DD), hora (HH:MM).\n\n1 Valida y normaliza (Code)\n2 Si hay errores responde 400\n3 Busca en Google Sheets si el horario ya está ocupado y responde 409\n4 Guarda el turno, manda el mail de confirmación y responde 200\n\nAntes de usar: pegá el ID de tu Google Sheet en los nodos de Sheets y conectá tus credenciales de Google y Gmail.",
+        "height": 330,
+        "width": 440
+      },
+      "id": "w1-nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turnos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "w1-webhook",
+      "name": "Recibir pedido de turno",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        400,
+        200
+      ],
+      "webhookId": "89617db2-3de9-4d29-bebe-3e1afd7d327e"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida y normaliza el pedido de turno que llega por el webhook.\n// Salida: { valido, errores, turno }\n\n// Configuración del negocio (editá estos valores)\nconst SERVICIOS = ['Corte', 'Barba', 'Corte y barba'];\nconst APERTURA = '09:00';\nconst CIERRE = '20:00';        // el último turno empieza 30 minutos antes\nconst DIAS_MAXIMOS = 60;       // cuántos días hacia adelante se puede reservar\nconst TZ = 'America/Argentina/Buenos_Aires';\n\nconst body = $input.first().json.body || {};\nconst errores = [];\n\n// Hoy y hora actual en Buenos Aires\nconst hoy = new Date().toLocaleDateString('en-CA', { timeZone: TZ });                      // AAAA-MM-DD\nconst ahora = new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }); // HH:MM\n\nconst nombre = String(body.nombre || '').trim();\nconst email = String(body.email || '').trim().toLowerCase();\nconst servicioPedido = String(body.servicio || '').trim().toLowerCase();\nconst fecha = String(body.fecha || '').trim();\nconst hora = String(body.hora || '').trim();\n\n// Nombre\nif (nombre.length < 2 || nombre.length > 60) errores.push('nombre: entre 2 y 60 caracteres');\n\n// Email\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) errores.push('email: formato inválido');\n\n// Servicio\nconst servicio = SERVICIOS.find((s) => s.toLowerCase() === servicioPedido);\nif (!servicio) errores.push('servicio: debe ser uno de ' + SERVICIOS.join(', '));\n\n// Fecha\nconst fechaValida = /^\\d{4}-\\d{2}-\\d{2}$/.test(fecha) && new Date(fecha + 'T00:00:00Z').toISOString().slice(0, 10) === fecha;\nif (!fechaValida) {\n  errores.push('fecha: formato AAAA-MM-DD');\n} else {\n  const dias = (new Date(fecha + 'T00:00:00Z') - new Date(hoy + 'T00:00:00Z')) / 86400000;\n  if (dias < 0) errores.push('fecha: no puede ser pasada');\n  if (dias > DIAS_MAXIMOS) errores.push('fecha: máximo ' + DIAS_MAXIMOS + ' días hacia adelante');\n}\n\n// Hora\nconst horaValida = /^([01]\\d|2[0-3]):(00|30)$/.test(hora);\nif (!horaValida) {\n  errores.push('hora: formato HH:MM en bloques de 30 minutos');\n} else {\n  const ultimo = (() => { const [h, m] = CIERRE.split(':').map(Number); const t = h * 60 + m - 30; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); })();\n  if (hora < APERTURA || hora > ultimo) errores.push('hora: atendemos de ' + APERTURA + ' a ' + CIERRE + ' (último turno ' + ultimo + ')');\n  if (fechaValida && fecha === hoy && hora <= ahora) errores.push('hora: ya pasó');\n}\n\nif (errores.length > 0) return [{ json: { valido: false, errores } }];\n\nconst id = 'T' + fecha.replace(/-/g, '') + hora.replace(':', '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();\nreturn [{\n  json: {\n    valido: true,\n    errores: [],\n    turno: { id, nombre, email, servicio, fecha, hora, estado: 'confirmado', recordatorio_enviado: 'no', creado: new Date().toISOString() },\n  },\n}];\n"
+      },
+      "id": "w1-validar",
+      "name": "Validar y normalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "5708b2bf-06da-4f62-b0f0-5d8483c7ad48",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "w1-if-valido",
+      "name": "¿Datos válidos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, errores: $json.errores }) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "w1-r400",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "getAll",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_POR_EL_ID_DE_TU_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Turnos"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "fecha",
+              "lookupValue": "={{ $('Validar y normalizar').first().json.turno.fecha }}"
+            },
+            {
+              "lookupColumn": "hora",
+              "lookupValue": "={{ $('Validar y normalizar').first().json.turno.hora }}"
+            },
+            {
+              "lookupColumn": "estado",
+              "lookupValue": "confirmado"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "w1-buscar",
+      "name": "Buscar horario ocupado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        120
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "0d9b41cc-6096-4cdc-95e3-7318748e5105",
+              "leftValue": "={{ !$json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "w1-if-libre",
+      "name": "¿Horario libre?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'Ese horario ya está ocupado', fecha: $('Validar y normalizar').first().json.turno.fecha, hora: $('Validar y normalizar').first().json.turno.hora }) }}",
+        "options": {
+          "responseCode": 409,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "w1-r409",
+      "name": "Responder 409",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REEMPLAZAR_POR_EL_ID_DE_TU_GOOGLE_SHEET"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Turnos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Validar y normalizar').first().json.turno.id }}",
+            "nombre": "={{ $('Validar y normalizar').first().json.turno.nombre }}",
+            "email": "={{ $('Validar y normalizar').first().json.turno.email }}",
+            "servicio": "={{ $('Validar y normalizar').first().json.turno.servicio }}",
+            "fecha": "={{ $('Validar y normalizar').first().json.turno.fecha }}",
+            "hora": "={{ $('Validar y normalizar').first().json.turno.hora }}",
+            "estado": "={{ $('Validar y normalizar').first().json.turno.estado }}",
+            "recordatorio_enviado": "={{ $('Validar y normalizar').first().json.turno.recordatorio_enviado }}",
+            "creado": "={{ $('Validar y normalizar').first().json.turno.creado }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "w1-guardar",
+      "name": "Guardar turno",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1600,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Validar y normalizar').first().json.turno.email }}",
+        "subject": "={{ 'Turno confirmado: ' + $('Validar y normalizar').first().json.turno.servicio + ' el ' + $('Validar y normalizar').first().json.turno.fecha + ' a las ' + $('Validar y normalizar').first().json.turno.hora }}",
+        "emailType": "text",
+        "message": "={{ 'Hola ' + $('Validar y normalizar').first().json.turno.nombre + ',\\n\\nTu turno quedó confirmado.\\nServicio: ' + $('Validar y normalizar').first().json.turno.servicio + '\\nFecha: ' + $('Validar y normalizar').first().json.turno.fecha + '\\nHora: ' + $('Validar y normalizar').first().json.turno.hora + '\\nCódigo: ' + $('Validar y normalizar').first().json.turno.id + '\\n\\nSi no podés venir, avisanos con tiempo.' }}",
+        "options": {}
+      },
+      "id": "w1-mail",
+      "name": "Enviar confirmación",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1840,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, id: $('Validar y normalizar').first().json.turno.id, mensaje: 'Turno confirmado, te enviamos un mail' }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "w1-r200",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2080,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Recibir pedido de turno": {
+      "main": [
+        [
+          {
+            "node": "Validar y normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar y normalizar": {
+      "main": [
+        [
+          {
+            "node": "¿Datos válidos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Datos válidos?": {
+      "main": [
+        [
+          {
+            "node": "Buscar horario ocupado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar horario ocupado": {
+      "main": [
+        [
+          {
+            "node": "¿Horario libre?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Horario libre?": {
+      "main": [
+        [
+          {
+            "node": "Guardar turno",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 409",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar turno": {
+      "main": [
+        [
+          {
+            "node": "Enviar confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar confirmación": {
+      "main": [
+        [
+          {
+            "node": "Responder 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Buenos_Aires"
+  },
+  "pinData": {}
+}
