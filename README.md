@@ -79,4 +79,4 @@ Usa Google Sheets como base de datos, así que no está pensado para mucho volum
 
 ## Cómo se hizo
 
-Proyecto de aprendizaje desarrollado con asistencia de IA (Claude). La lógica de validación está cubierta por pruebas que se pueden correr localmente. Además, el flujo del webhook (respuestas 200, 400 y 409) y la selección de recordatorios se probaron en una instancia local de n8n en Docker. Las conexiones con Google Sheets y Gmail requieren credenciales propias de cada usuario.
+Proyecto de aprendizaje desarrollado con asistencia de IA (Claude). La lógica de validación está cubierta por pruebas que se pueden correr localmente. Además, el flujo completo se probó de punta a punta en una instancia local de n8n en Docker, conectada a Google Sheets y Gmail con OAuth2: reserva válida (200, fila nueva en la hoja y mail de confirmación), horario ocupado (409), datos inválidos (400) y recordatorio del día anterior (mail enviado y fila marcada con recordatorio_enviado = si). Para usarlo hay que crear credenciales propias de Google en n8n.
