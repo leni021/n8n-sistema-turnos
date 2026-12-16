@@ -4,6 +4,25 @@ Automatización hecha en n8n para un negocio que atiende con turnos (barbería, 
 
 Pensado como proyecto real y simple: dos workflows, sin servidores propios y con una hoja de cálculo como base de datos.
 
+## Qué demuestra este proyecto
+
+- Diseño de una API con n8n: un webhook con respuestas HTTP distintas según el caso (200, 400, 409).
+- Validación de datos de entrada con JavaScript: formato de email, fechas reales, horarios por bloques y zona horaria de Buenos Aires.
+- Integración con servicios de Google por OAuth2: Google Sheets como base de datos y Gmail para los mails.
+- Prevención de turnos duplicados consultando la hoja antes de guardar.
+- Automatización programada: un segundo workflow envía recordatorios todos los días y marca cada fila para no repetirlos.
+- Pruebas automatizadas de la lógica (16 casos) y prueba de punta a punta con servicios reales.
+
+## Stack
+
+| Parte | Herramienta |
+| --- | --- |
+| Automatización | n8n (Webhook, Code, IF, Respond to Webhook, Schedule Trigger) |
+| Datos | Google Sheets |
+| Mails | Gmail (OAuth2) |
+| Lógica | JavaScript (Node.js 18 o superior para las pruebas) |
+| Ejecución | n8n en Docker |
+
 ## Cómo funciona
 
 ```mermaid
@@ -60,6 +79,17 @@ curl -X POST https://TU-N8N/webhook/turnos \
 5. Activá el workflow 2 para los recordatorios diarios.
 
 Para correr las pruebas de la lógica (hace falta Node.js 18 o superior): `node pruebas/test.js`.
+
+## Cómo se probó
+
+Prueba de punta a punta en una instancia local de n8n en Docker, conectada a Google Sheets y Gmail:
+
+| Caso | Resultado |
+| --- | --- |
+| Reserva válida | 200, fila nueva en la hoja y mail de confirmación |
+| Mismo horario otra vez | 409, no se duplica el turno |
+| Datos inválidos | 400 con la lista de errores |
+| Recordatorio del día anterior | mail enviado y fila marcada con `recordatorio_enviado = si` |
 
 ## Respuestas del webhook
 
